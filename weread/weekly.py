@@ -3,6 +3,7 @@ import asyncio
 from datetime import datetime, timedelta
 import time
 
+from .browser import LoginRequired
 from .official import OfficialStatistics, StatisticsUnavailable
 from .store import TZ
 
@@ -11,8 +12,7 @@ BUDGET = 320 * 60
 CHUNK = 15 * 60
 
 
-async def catch_up(browser, settings, statistics=None, clock=None, monotonic=None, sleep=asyncio.sleep,
-                   sunday_date=None):
+async def _attempt(browser, settings, statistics=None, clock=None, monotonic=None, sleep=asyncio.sleep, budget=BUDGET, minimum=None, sunday_date=None):
     clock = clock or (lambda: datetime.now(TZ))
     monotonic = monotonic or time.monotonic
     started = clock().astimezone(TZ)
@@ -34,7 +34,10 @@ async def catch_up(browser, settings, statistics=None, clock=None, monotonic=Non
 
     try:
         async with browser.lock:
+            result['failure_phase'] = 'statistics'
             before = await statistics.weekly()
+            if minimum is not None and before < minimum:
+                raise StatisticsUnavailable('statistics_regressed')
             result.update(before_seconds=before, after_seconds=before)
             book_url = settings.book_url
             stalled = 0
@@ -45,10 +48,11 @@ async def catch_up(browser, settings, statistics=None, clock=None, monotonic=Non
                 if result['after_seconds'] >= TARGET:
                     result['status'] = 'confirmed_by_official'
                     break
-                remaining_budget = BUDGET - (monotonic() - began)
+                remaining_budget = budget - (monotonic() - began)
                 if remaining_budget <= 0:
                     result['status'] = 'budget_exhausted'
                     break
+                result['failure_phase'] = 'reader'
                 if not book_url:
                     book_url = await browser.discover_book()
                     if not same_day():
@@ -70,6 +74,7 @@ async def catch_up(browser, settings, statistics=None, clock=None, monotonic=Non
                 result['elapsed_seconds'] += reading['elapsed_seconds']
                 for name in result['requests']:
                     result['requests'][name] += reading.get('requests', {}).get(name, 0)
+                result['failure_phase'] = 'statistics'
                 previous = result['after_seconds']
                 for attempt in range(3):
                     after = await statistics.weekly()
@@ -84,9 +89,70 @@ async def catch_up(browser, settings, statistics=None, clock=None, monotonic=Non
                 if stalled >= 3:
                     result['status'] = 'no_official_progress'
                     break
+    except LoginRequired:
+        result.update(status='needs_login', reason='login_required')
     except StatisticsUnavailable as error:
         result.update(status='unavailable', reason=error.reason)
     except Exception:
         # Exception text may contain credential-bearing requests or page data.
         result.update(status='unavailable' if same_day() else 'day_changed', reason='weekly_execution_failed')
     return result
+
+
+async def catch_up(browser, settings, statistics=None, clock=None, monotonic=None,
+                   sleep=asyncio.sleep, recover=None, sunday_date=None):
+    """Resume against fresh official statistics, within one shared time budget."""
+    clock = clock or (lambda: datetime.now(TZ))
+    monotonic = monotonic or time.monotonic
+    started = clock().astimezone(TZ)
+    began = monotonic()
+    combined = None
+    retryable = {'weekly_execution_failed', 'statistics_request_failed',
+                 'reader_unavailable', 'login_required'}
+    for attempt in range(3):
+        if attempt:
+            if clock().astimezone(TZ).date() != started.date():
+                combined['status'] = 'day_changed'
+                break
+            if monotonic() - began >= BUDGET:
+                combined['status'] = 'budget_exhausted'
+                break
+            combined['recovery_attempts'] = attempt
+            try:
+                # The previous attempt has released the browser lock.
+                remaining = BUDGET - (monotonic() - began)
+                midnight = (started + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+                seconds_left = (midnight - clock().astimezone(TZ)).total_seconds()
+                async with asyncio.timeout(max(.01, min(remaining, seconds_left))):
+                    if recover:
+                        await recover()
+                    await sleep(20)
+            except LoginRequired:
+                combined.update(status='needs_login', reason='login_required', failure_phase='login_recovery')
+                break
+            except Exception:
+                combined.update(reason='recovery_failed', failure_phase='login_recovery')
+                break
+            if clock().astimezone(TZ).date() != started.date():
+                combined['status'] = 'day_changed'
+                break
+            if monotonic() - began >= BUDGET:
+                combined['status'] = 'budget_exhausted'
+                break
+        current = await _attempt(browser, settings, statistics, clock, monotonic, sleep,
+                                 budget=BUDGET - (monotonic() - began),
+                                 minimum=combined['after_seconds'] if combined else None, sunday_date=sunday_date)
+        if combined is None:
+            combined = current
+        else:
+            before = combined['before_seconds']
+            after = combined['after_seconds']
+            elapsed = combined['elapsed_seconds'] + current['elapsed_seconds']
+            counts = {k: combined['requests'][k] + current['requests'][k] for k in current['requests']}
+            combined = {**current, 'before_seconds': before if before is not None else current['before_seconds'],
+                        'after_seconds': current['after_seconds'] if current['after_seconds'] is not None else after,
+                        'elapsed_seconds': elapsed, 'requests': counts}
+        combined['recovery_attempts'] = attempt
+        if current.get('reason') not in retryable or (current['status'] == 'needs_login' and recover is None):
+            break
+    return combined

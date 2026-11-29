@@ -5,12 +5,15 @@ WEEKLY = {
     'disabled': '周目标未启用',
     'observed': '只读取得官方本周统计，未执行补时',
     'confirmed_by_official': '官方本周累计已达 5 小时',
+    'needs_login': '登录失效，补时未达标，需要重新扫码',
     'unavailable': '无法取得或核实官方本周统计，未确认达标',
     'budget_exhausted': '已达运行上限，官方累计仍不足 5 小时',
     'no_official_progress': '连续未见官方计时增长，已停止补时',
     'day_changed': '已跨北京时间自然日，停止补时，未确认当天达标',
 }
 REASONS = {
+    'login_required': '登录失效或扫码等待超时',
+    'recovery_failed': '补时恢复失败，请检查登录和网络',
     'api_key_unavailable': '未配置官方 API Key；请在官方 Skills 页面获取并保存为 GitHub Secret WEREAD_API_KEY',
     'api_upgrade_required': '官方 API 要求升级，需更新适配',
     'week_not_verified': '官方返回的周起点未通过校验',
@@ -41,6 +44,15 @@ def feature_lines(result):
             value = weekly.get(field)
             if type(value) is int and value >= 0:
                 lines.append(f'官方本周累计（{label}）：{value // 3600}小时{value % 3600 // 60}分{value % 60}秒')
+        after = weekly.get('after_seconds')
+        if type(after) is int and after >= 0 and weekly.get('status') != 'not_saturday':
+            remaining = max(0, 18000 - after)
+            lines.append(f'距五小时目标（按最新官方记录）：{remaining // 3600}小时{remaining % 3600 // 60}分{remaining % 60}秒')
+        phases = {'statistics': '官方统计核验', 'reader': '网页阅读', 'login_recovery': '登录恢复'}
+        if weekly.get('status') in ('unavailable', 'needs_login') and weekly.get('failure_phase') in phases:
+            lines.append('补时失败阶段：' + phases[weekly['failure_phase']])
+        if weekly.get('recovery_attempts'):
+            lines.append(f"补时自动恢复次数：{weekly['recovery_attempts']}")
         if weekly.get('reason') in REASONS:
             lines.append('周统计说明：' + REASONS[weekly['reason']])
     rewards = result.get('rewards')

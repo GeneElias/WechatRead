@@ -127,11 +127,22 @@ async def run(settings_path: Path, data_dir: Path, report_dir: Path, browser_fac
                 result["phase"] = "book_discovery"
                 settings = settings.model_copy(update={"book_url": await browser.discover_book()})
         result["phase"] = "weekly_statistics"
-        result.update(await check_weekly(browser, settings, inspect_only=inspect_only, sunday_date=sunday_date))
+        async def recover_weekly():
+            await ensure_login(browser, notifier)
+        weekly_options = {"recover": recover_weekly} if remote else {}
+        result.update(await check_weekly(browser, settings, inspect_only=inspect_only, sunday_date=sunday_date, **weekly_options))
         if mode == "daily":
             result["phase"] = "reading"
             print("开始阅读与官方结果核验", flush=True)
-            result.update(await browser.run(settings))
+            try:
+                result.update(await browser.run(settings))
+            except LoginRequired:
+                if not remote:
+                    raise
+                result["phase"] = "reading_login_recovery"
+                await ensure_login(browser, notifier)
+                result["phase"] = "reading"
+                result.update(await browser.run(settings))
         if settings.rewards_enabled and mode != "weekly_makeup":
             result["phase"] = "rewards"
             result["rewards"] = await check_rewards(browser)

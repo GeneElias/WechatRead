@@ -189,3 +189,100 @@ def test_manual_makeup_is_limited_to_the_requested_sunday():
     result, reads = asyncio.run(weekly_scenario([], start=sunday + timedelta(days=7), sunday_date=sunday.date()))
     assert result['status'] == 'manual_date_mismatch'
     assert reads == []
+
+
+@pytest.mark.parametrize('failure', [RuntimeError('private detail'), __import__('weread.browser', fromlist=['LoginRequired']).LoginRequired('private token')])
+def test_weekly_recovers_and_rechecks_before_reading(failure):
+    async def scenario():
+        state = {'time': 0, 'reads': [], 'recoveries': 0}
+        class Page:
+            url = 'https://weread.qq.com/web/reader/test'
+            async def goto(self, url, **kwargs):
+                return SimpleNamespace(status=200)
+        class Browser:
+            lock = asyncio.Lock()
+            page = Page()
+            async def read(self, seconds):
+                state['reads'].append(seconds)
+                if len(state['reads']) == 1:
+                    raise failure
+                return {'elapsed_seconds': seconds}
+        browser = Browser()
+        async def recover():
+            assert not browser.lock.locked()
+            state['recoveries'] += 1
+        async def sleep(seconds):
+            state['time'] += seconds
+        result = await catch_up(browser, Settings(book_url=Page.url),
+                                Stats([TARGET-1000, TARGET-100, TARGET]),
+                                clock=lambda: SATURDAY, monotonic=lambda: state['time'],
+                                sleep=sleep, recover=recover)
+        assert result['status'] == 'confirmed_by_official'
+        assert result['before_seconds'] == TARGET-1000
+        assert state['reads'] == [900, 160]
+        assert state['recoveries'] == 1
+        assert 'private' not in str(result)
+    asyncio.run(scenario())
+
+
+def test_weekly_transient_failures_have_bounded_retries():
+    result, reads = asyncio.run(weekly_scenario([
+        StatisticsUnavailable('statistics_request_failed'),
+        StatisticsUnavailable('statistics_request_failed'),
+        StatisticsUnavailable('statistics_request_failed')]))
+    assert result['status'] == 'unavailable'
+    assert result['recovery_attempts'] == 2
+    assert reads == []
+
+
+def test_weekly_report_shows_deficit_and_failure_phase():
+    lines = feature_lines({'weekly': {'status': 'needs_login', 'reason': 'login_required',
+                                     'after_seconds': 12857, 'failure_phase': 'login_recovery'}})
+    assert any('1小时25分43秒' in line for line in lines)
+    assert '补时失败阶段：登录恢复' in lines
+
+
+def test_weekly_recovery_stops_at_midnight_before_reading():
+    async def scenario():
+        state = {'date': SATURDAY}
+        class Browser:
+            lock = asyncio.Lock()
+            async def read(self, seconds):
+                pytest.fail('must not read after midnight')
+        async def recover():
+            state['date'] += timedelta(days=1)
+        async def sleep(seconds):
+            pass
+        result = await catch_up(Browser(), Settings(),
+                                Stats([StatisticsUnavailable('statistics_request_failed')]),
+                                clock=lambda: state['date'], sleep=sleep, recover=recover)
+        assert result['status'] == 'day_changed'
+    asyncio.run(scenario())
+
+
+def test_weekly_recovery_rejects_regressed_statistics():
+    # A transient failure follows one confirmed chunk. Recovery must not read
+    # again if the new official snapshot is older than the recorded total.
+    async def scenario():
+        class Page:
+            url = 'https://weread.qq.com/web/reader/test'
+            async def goto(self, url, **kwargs):
+                return SimpleNamespace(status=200)
+        class Browser:
+            lock = asyncio.Lock()
+            page = Page()
+            reads = 0
+            async def read(self, seconds):
+                self.reads += 1
+                if self.reads == 2:
+                    raise RuntimeError()
+                return {'elapsed_seconds': seconds}
+        async def sleep(seconds):
+            pass
+        browser = Browser()
+        result = await catch_up(browser, Settings(book_url=Page.url), Stats([100, 200, 150]),
+                                clock=lambda: SATURDAY, sleep=sleep)
+        assert result['reason'] == 'statistics_regressed'
+        assert result['after_seconds'] == 200
+        assert browser.reads == 2
+    asyncio.run(scenario())

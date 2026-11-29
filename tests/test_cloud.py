@@ -168,3 +168,37 @@ def test_inspection_reads_statistics_without_reading_or_leaking_secrets(tmp_path
     assert result['weekly']['after_seconds'] == 18001
     for file in (tmp_path/'reports').iterdir():
         assert key not in file.read_text()
+
+
+@pytest.mark.parametrize('expires_again', [False, True])
+def test_daily_login_recovery_is_bounded(tmp_path, monkeypatch, expires_again):
+    from weread import cloud
+    monkeypatch.setenv('WEREAD_REMOTE_LOGIN', 'true')
+    monkeypatch.setenv('WEREAD_SESSION_KEY', Fernet.generate_key().decode())
+    monkeypatch.delenv('FEISHU_WEBHOOK_URL', raising=False)
+    config = tmp_path / 'config.json'
+    config.write_text(json.dumps({'book_url': 'https://weread.qq.com/web/reader/test'}))
+    calls = {'login': 0, 'read': 0}
+    async def restore(browser, state):
+        pass
+    async def login(browser, notifier):
+        calls['login'] += 1
+    class Fixture:
+        def __init__(self, data_dir):
+            pass
+        async def run(self, settings):
+            calls['read'] += 1
+            if calls['read'] == 1 or expires_again:
+                raise LoginRequired()
+            return {'reading': 'pending_verification', 'elapsed_seconds': 360}
+        async def saved_session(self):
+            return False
+        async def close(self):
+            pass
+    monkeypatch.setattr(cloud, 'restore', restore)
+    monkeypatch.setattr(cloud, 'ensure_login', login)
+    code = asyncio.run(run(config, tmp_path/'data', tmp_path/'reports', Fixture))
+    assert code == (1 if expires_again else 0)
+    assert calls == {'login': 2, 'read': 2}
+    result = json.loads((tmp_path/'reports/result.json').read_text())
+    assert result['status'] == ('needs_login' if expires_again else 'executed')
