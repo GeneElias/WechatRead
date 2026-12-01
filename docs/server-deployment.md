@@ -6,7 +6,7 @@
 
 服务器 systemd timer → `scripts/github_trigger.py` → GitHub `scheduled-read.yml` → 去重检查 → 复用 `daily-read.yml` 阅读流程。
 
-北京时间 09:00 首轮发起，15:00、21:00 检查补跑；重启后由 `Persistent=true` 补一次当日检查。GitHub 原生 09:00计划迁至同一个入口作为备用，避免两条独立的自动阅读链路。GitHub runner 分配仍可能延迟。
+北京时间 09:00 首轮发起，15:00、21:00 检查补跑；重启后由 `Persistent=true` 补一次当日检查。GitHub 原生 09:00 计划迁至同一个入口作为备用，避免两条独立的自动阅读链路。GitHub runner 分配仍可能延迟。
 
 检查最近两天三个账号相关工作流（定时入口、每日阅读、扫码实测）的记录，包括跨日运行。存在排队/运行/等待任务就跳过。只有当前调度周期内实际阅读步骤和成功标记均成功、所属 job 与 workflow 成功，才视为程序已执行；只读检查、周日专项补读和仅入口检查不算完成。官方每日计时是否达标仍单独报告。过期日期请求跳过。
 
@@ -65,3 +65,5 @@ cd /opt/weread && git pull --ff-only origin main && install -m 644 deploy/trigge
 触发器应用输出使用独立 journald namespace `weread-trigger`，保留时间上限设为 7 天、磁盘容量上限 16MiB（内存 journal 上限 8MiB），容量紧张时可能提前删除旧日志。每小时轮转并按时间/容量清理，不影响其他系统服务的 journal。systemd 主服务的启动停止元数据仍遵从主机默认 journal 策略。清理按轮转文件执行，不是逐条日志精确到秒删除。
 
 新配置安装前产生的旧触发器日志仍在系统默认 journal，不会被独立清理器删除。避免为清理这些少量历史记录而清空其他服务日志。
+
+截至 2026-12-01，用户回传输出已确认最终阅读检查 timer 与日志清理 timer 均已更新启用。详细证据和仍待观察的边界见[研发文档](development.md)及[对话记录](conversation-log.md)。
