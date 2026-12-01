@@ -5,6 +5,7 @@ After=network-online.target
 
 [Service]
 Type=oneshot
+LogNamespace=weread-trigger
 User=weread-trigger
 Group=weread-trigger
 WorkingDirectory=/opt/weread

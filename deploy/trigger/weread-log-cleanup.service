@@ -1,0 +1,5 @@
+[Unit]
+Description=Rotate and prune only WeRead trigger logs
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/journalctl --namespace=weread-trigger --rotate --vacuum-time=7d --vacuum-size=16M

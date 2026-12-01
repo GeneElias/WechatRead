@@ -1,0 +1,8 @@
+[Unit]
+Description=Prune WeRead trigger logs hourly
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=1h
+Unit=weread-log-cleanup.service
+[Install]
+WantedBy=timers.target

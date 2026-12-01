@@ -91,19 +91,22 @@ def install():
     fd = os.open(env_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, 'w') as output:
         output.write('GITHUB_REPOSITORY=GeneElias/WechatRead\nGH_TOKEN=' + json.dumps(token) + '\n')
-    for name in ('weread-trigger.service', 'weread-trigger.timer'):
+    for name in ('weread-trigger.service', 'weread-trigger.timer', 'weread-log-cleanup.service', 'weread-log-cleanup.timer'):
         target = Path('/etc/systemd/system')/name
         shutil.copyfile(ROOT/'deploy/trigger'/name, target)
         target.chmod(0o644)
+    journal_config = Path('/etc/systemd/journald@weread-trigger.conf.d')
+    journal_config.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(ROOT/'deploy/trigger/journald/retention.conf', journal_config/'retention.conf')
     command('systemctl', 'daemon-reload')
     command('systemd-analyze', 'verify', '/etc/systemd/system/weread-trigger.service',
             '/etc/systemd/system/weread-trigger.timer')
     # The first real check validates the service environment, reads history and
     # dispatches only when needed. Enable the timer only after that succeeds.
     command('systemctl', 'start', 'weread-trigger.service')
-    command('systemctl', 'enable', '--now', 'weread-trigger.timer')
+    command('systemctl', 'enable', '--now', 'weread-trigger.timer', 'weread-log-cleanup.timer')
     command('systemctl', 'list-timers', 'weread-trigger.timer', '--no-pager')
-    command('journalctl', '-u', 'weread-trigger.service', '-n', '10', '--no-pager')
+    command('journalctl', '--namespace=weread-trigger', '-u', 'weread-trigger.service', '-n', '10', '--no-pager')
     print('Trigger installed. Reader runs only on GitHub; no reader secrets are stored here.', flush=True)
 
 

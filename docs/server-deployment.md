@@ -38,7 +38,7 @@ python3 scripts/install_trigger.py
 
 ```bash
 systemctl list-timers weread-trigger.timer --no-pager
-journalctl -u weread-trigger.service -n 20 --no-pager
+journalctl --namespace=weread-trigger -u weread-trigger.service -n 20 --no-pager
 systemctl start weread-trigger.service
 ```
 
@@ -59,3 +59,9 @@ cd /opt/weread && git pull --ff-only origin main && install -m 644 deploy/trigge
 ```
 
 更新服务器前，已安装 timer 仍按旧时间检查，不能仅凭仓库发布认定目标主机已切换。
+
+## 触发器日志保留
+
+触发器应用输出使用独立 journald namespace `weread-trigger`，保留时间上限设为 7 天、磁盘容量上限 16MiB（内存 journal 上限 8MiB），容量紧张时可能提前删除旧日志。每小时轮转并按时间/容量清理，不影响其他系统服务的 journal。systemd 主服务的启动停止元数据仍遵从主机默认 journal 策略。清理按轮转文件执行，不是逐条日志精确到秒删除。
+
+新配置安装前产生的旧触发器日志仍在系统默认 journal，不会被独立清理器删除。避免为清理这些少量历史记录而清空其他服务日志。
