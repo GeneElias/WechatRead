@@ -2,11 +2,11 @@ name: 定时阅读入口
 run-name: 自动阅读 ${{ inputs.scheduled_date || '定时检查' }}
 on:
   schedule:
-    - cron: '0 16 * * *' # 北京时间 00:00，保留 GitHub 原生触发作为备用
+    - cron: '0 1 * * *' # 北京时间 09:00，保留 GitHub 原生触发作为备用
   workflow_dispatch:
     inputs:
       scheduled_date:
-        description: '北京时间日期 YYYY-MM-DD；过期请求不执行阅读'
+        description: '北京时间09:00开始的周期日期 YYYY-MM-DD；过期请求不执行阅读'
         required: true
         type: string
 permissions:

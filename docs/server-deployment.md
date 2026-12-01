@@ -6,9 +6,9 @@
 
 服务器 systemd timer → `scripts/github_trigger.py` → GitHub `scheduled-read.yml` → 去重检查 → 复用 `daily-read.yml` 阅读流程。
 
-北京时间 00:00 发起，06:00、12:00、18:00 检查补跑；重启后由 `Persistent=true` 补一次当日检查。GitHub 原生零点计划迁至同一个入口作为备用，避免两条独立的自动阅读链路。GitHub runner 分配仍可能延迟。
+北京时间 09:00 首轮发起，15:00、21:00 检查补跑；重启后由 `Persistent=true` 补一次当日检查。GitHub 原生 09:00计划迁至同一个入口作为备用，避免两条独立的自动阅读链路。GitHub runner 分配仍可能延迟。
 
-检查最近两天三个账号相关工作流（定时入口、每日阅读、扫码实测）的记录，包括跨日运行。存在排队/运行/等待任务就跳过。只有当天实际阅读步骤和成功标记均成功、所属 job 与 workflow 成功，才视为程序已执行；只读检查、周日专项补读和仅入口检查不算完成。官方每日计时是否达标仍单独报告。过期日期请求跳过。
+检查最近两天三个账号相关工作流（定时入口、每日阅读、扫码实测）的记录，包括跨日运行。存在排队/运行/等待任务就跳过。只有当前调度周期内实际阅读步骤和成功标记均成功、所属 job 与 workflow 成功，才视为程序已执行；只读检查、周日专项补读和仅入口检查不算完成。官方每日计时是否达标仍单独报告。过期日期请求跳过。
 
 服务器调用有本地文件锁；GitHub 入口以独立并发组串行检查，账号阅读沿用原有并发组。API 查询失败时退出报错，不猜测已成功，也不盲目重复提交。手动直接运行每日阅读仍保留，使用时应避免同时操作多个入口。
 
@@ -49,3 +49,13 @@ systemctl start weread-trigger.service
 ## 当前验收范围
 
 本地测试覆盖重复提交防护、实际阅读成功判定、跨日和日期约束、分页及日报跳过检查；日历表达式已验证。仓库发布与服务器真实安装是两个状态，后者须以目标主机安装结果为准。
+
+## 已安装服务器更新时间
+
+初次安装已从服务器输出确认成功，首次检查为 `done`，没有重复阅读。最新时间为 09:00、15:00、21:00，以北京时间 09:00 到次日 09:00 为一个去重周期。已安装主机无需重跑安装器或重新填写 Token，更新代码并覆盖 timer 后重载即可：
+
+```bash
+cd /opt/weread && git pull --ff-only origin main && install -m 644 deploy/trigger/weread-trigger.timer /etc/systemd/system/weread-trigger.timer && systemctl daemon-reload && systemctl restart weread-trigger.timer && systemctl list-timers --all --no-pager --full weread-trigger.timer
+```
+
+更新服务器前，已安装 timer 仍按旧时间检查，不能仅凭仓库发布认定目标主机已切换。

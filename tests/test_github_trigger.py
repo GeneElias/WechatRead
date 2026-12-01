@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta
-from scripts.github_trigger import decision, TZ, MARKER, GitHub
+from scripts.github_trigger import decision, TZ, MARKER, GitHub, cycle_date
 
-NOW = datetime(2026, 12, 1, 6, tzinfo=TZ)
+NOW = datetime(2026, 12, 1, 9, tzinfo=TZ)
 
 class API:
     def __init__(self, runs=(), jobs=()):
@@ -12,7 +12,7 @@ class API:
         return self.details
 
 
-def success_jobs(name=MARKER, time='2026-11-30T16:15:00Z', conclusion='success'):
+def success_jobs(name=MARKER, time='2026-12-01T01:15:00Z', conclusion='success'):
     return [{'conclusion': conclusion, 'steps': [{'name': '执行阅读并核验结果', 'conclusion': 'success', 'started_at': time}, {'name': name, 'conclusion': 'success', 'started_at': time}]}]
 
 
@@ -58,7 +58,22 @@ def test_pagination_follows_all_pages():
 
 
 def test_cross_midnight_completion_does_not_suppress_new_day():
-    jobs = success_jobs(time='2026-11-30T16:15:00Z')
-    jobs[0]['steps'][0]['started_at'] = '2026-11-30T15:55:00Z'
+    jobs = success_jobs(time='2026-12-01T01:15:00Z')
+    jobs[0]['steps'][0]['started_at'] = '2026-12-01T00:55:00Z'
     runs = [{'id': 1, 'status': 'completed', 'conclusion': 'success'}]
     assert decision(API(runs, jobs), NOW) == 'run'
+
+
+
+def test_midnight_is_still_previous_morning_cycle():
+    runs = [{'id': 1, 'status': 'completed', 'conclusion': 'success'}]
+    midnight = datetime(2026, 12, 2, 0, tzinfo=TZ)
+    assert cycle_date(midnight).isoformat() == '2026-12-01'
+    assert decision(API(runs, success_jobs()), midnight) == 'done'
+    assert decision(API(runs, success_jobs()), midnight.replace(hour=9)) == 'run'
+
+
+def test_cycle_boundary_is_exactly_nine_beijing():
+    before = datetime(2026, 12, 2, 8, 59, 59, tzinfo=TZ)
+    assert cycle_date(before).isoformat() == '2026-12-01'
+    assert cycle_date(before + timedelta(seconds=1)).isoformat() == '2026-12-02'

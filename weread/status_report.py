@@ -109,7 +109,7 @@ def make_card(repository, snapshot, enabled, current=None):
     lines = [f"报告时间：{current.astimezone(BEIJING):%Y-%m-%d %H:%M}（北京时间）",
              f"每日阅读开关：{'已启用' if enabled else '未启用'}",
              f"GitHub 阅读工作流：{'已启用' if snapshot['workflow_enabled'] else '已停用'}",
-             "计划阅读时间：每天 00:00；外部触发器启用后每六小时检查补跑（GitHub 执行可能排队）"]
+             "计划阅读时间：北京时间 09:00 首轮；15:00、21:00 补跑检查（GitHub 执行可能排队）"]
     if latest:
         lines.append(f"最近触发：{timestamp(latest['created_at'])} / {label(latest.get('conclusion') or latest['status'])}")
     else:

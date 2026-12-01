@@ -17,8 +17,13 @@ ACTIVE = {'queued', 'in_progress', 'waiting', 'pending', 'requested'}
 MARKER = '确认每日阅读执行完成'
 
 
-def local_date(value):
-    return datetime.fromisoformat(value.replace('Z', '+00:00')).astimezone(TZ).date()
+def cycle_date(current):
+    """A scheduling cycle starts at 09:00 Beijing."""
+    return (current.astimezone(TZ) - timedelta(hours=9)).date()
+
+
+def timestamp_cycle(value):
+    return cycle_date(datetime.fromisoformat(value.replace('Z', '+00:00')))
 
 
 class GitHub:
@@ -79,11 +84,11 @@ def decision(api, current, ignore_run=None):
                 continue
             steps = job.get('steps', [])
             if not any(s.get('name') == '执行阅读并核验结果' and s.get('conclusion') == 'success'
-                       and local_date(s['started_at']) == current.astimezone(TZ).date() for s in steps):
+                       and timestamp_cycle(s['started_at']) == cycle_date(current) for s in steps):
                 continue
             for step in steps:
                 if (step.get('name') == MARKER and step.get('conclusion') == 'success'
-                        and local_date(step['started_at']) == current.astimezone(TZ).date()):
+                        and timestamp_cycle(step['started_at']) == cycle_date(current)):
                     return 'done'
     return 'run'
 
@@ -95,7 +100,7 @@ def main():
     parser.add_argument('--date')
     args = parser.parse_args()
     current = datetime.now(TZ)
-    day = current.date()
+    day = cycle_date(current)
     if args.date and args.date != day.isoformat():
         outcome = 'stale_date'
     else:

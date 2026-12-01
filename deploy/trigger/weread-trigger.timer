@@ -1,7 +1,7 @@
 [Unit]
-Description=WeRead external trigger at Beijing midnight and six-hour catch-up
+Description=WeRead external trigger at Beijing 09:00 with 15:00 and 21:00 catch-up
 [Timer]
-OnCalendar=*-*-* 00,06,12,18:00:00 Asia/Shanghai
+OnCalendar=*-*-* 09,15,21:00:00 Asia/Shanghai
 Persistent=true
 AccuracySec=1min
 RandomizedDelaySec=0
