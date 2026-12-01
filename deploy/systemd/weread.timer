@@ -1,0 +1,12 @@
+[Unit]
+Description=WeRead Beijing midnight with six-hour catch-up checks
+
+[Timer]
+OnCalendar=*-*-* 00,06,12,18:00:00 Asia/Shanghai
+Persistent=true
+AccuracySec=1min
+RandomizedDelaySec=0
+Unit=weread.service
+
+[Install]
+WantedBy=timers.target

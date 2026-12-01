@@ -10,6 +10,8 @@
 
 ## 项目文档
 
+常驻服务器迁移配置已准备，尚未完成目标服务器安装和切换，现有 GitHub 调度保持运行。参见[服务器部署与六小时补跑](docs/server-deployment.md)。
+
 - [产品文档](docs/product.md)：目标、使用流程、恢复规则和结果解释。
 - [研发文档](docs/development.md)：实现、边界、测试和发布记录。
 - [对话与决策记录](docs/conversation-log.md)：本次排查证据、用户要求和部署决策。
