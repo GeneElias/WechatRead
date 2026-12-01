@@ -79,11 +79,19 @@ class GitHubStatus:
     async def collect(self):
         runs = []
         workflow = await self.get("/actions/workflows/daily-read.yml")
-        for name in ("daily-read.yml", "feishu-login-test.yml"):
+        for name in ("daily-read.yml", "feishu-login-test.yml", "scheduled-read.yml"):
             page = await self.get(f"/actions/workflows/{name}/runs?branch=main&per_page=30")
             runs.extend(page["workflow_runs"])
         runs.sort(key=lambda run: (run["created_at"], run["id"]), reverse=True)
         latest = runs[0] if runs else None
+        # A successful entry check may have skipped the reusable reader.
+        # Keep it as latest trigger, but do not call it a reading execution.
+        for run in runs:
+            if run.get('path', '').endswith('/scheduled-read.yml') and run['status'] == 'completed' and run['conclusion'] == 'success':
+                jobs = await self.get(f"/actions/runs/{int(run['id'])}/attempts/{int(run.get('run_attempt', 1))}/jobs?per_page=100")
+                if not any(step.get('name') == '确认每日阅读执行完成' and step.get('conclusion') == 'success'
+                           for job in jobs['jobs'] for step in job.get('steps', [])):
+                    run['conclusion'] = 'skipped'
         completed = next((run for run in runs if run["status"] == "completed" and run["conclusion"] != "skipped"), None)
         evidence, evidence_error = None, False
         if completed:
@@ -101,7 +109,7 @@ def make_card(repository, snapshot, enabled, current=None):
     lines = [f"报告时间：{current.astimezone(BEIJING):%Y-%m-%d %H:%M}（北京时间）",
              f"每日阅读开关：{'已启用' if enabled else '未启用'}",
              f"GitHub 阅读工作流：{'已启用' if snapshot['workflow_enabled'] else '已停用'}",
-             "计划阅读时间：每天 00:00（GitHub 调度可能延迟）"]
+             "计划阅读时间：每天 00:00；外部触发器启用后每六小时检查补跑（GitHub 执行可能排队）"]
     if latest:
         lines.append(f"最近触发：{timestamp(latest['created_at'])} / {label(latest.get('conclusion') or latest['status'])}")
     else:

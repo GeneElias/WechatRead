@@ -10,7 +10,7 @@
 
 ## 项目文档
 
-常驻服务器迁移配置已准备，尚未完成目标服务器安装和切换，现有 GitHub 调度保持运行。参见[服务器部署与六小时补跑](docs/server-deployment.md)。
+执行继续使用 GitHub Actions；服务器仅作外部触发器，零点发起、每六小时检查补跑。原服务器执行阅读方案已撤回，目标服务器尚待安装外部触发器。参见[外部触发器部署与旧方案回滚](docs/server-deployment.md)。
 
 - [产品文档](docs/product.md)：目标、使用流程、恢复规则和结果解释。
 - [研发文档](docs/development.md)：实现、边界、测试和发布记录。
@@ -37,6 +37,10 @@
 ```bash
 gh workflow run daily-read.yml -R GeneElias/WechatRead --ref main -f inspect_features=true
 ```
+
+## 外部触发与补跑
+
+可用独立服务器定时调用 GitHub Actions，阅读和账号密钥仍在 GitHub。外部计划为北京时间 00:00、06:00、12:00、18:00；当天实际阅读已成功、排队或运行中时不重复提交。GitHub 原生零点作为备用，两者共用 `scheduled-read.yml` 检查入口。外部触发器须按[部署文档](docs/server-deployment.md)完成安装后才生效，不保证 GitHub runner 准点分配。
 
 ## GitHub Actions 部署
 
@@ -71,7 +75,7 @@ gh workflow run daily-read.yml -R GeneElias/WechatRead --ref main -f inspect_fea
 gh variable set WEREAD_ENABLED -R GeneElias/WechatRead --body true
 ```
 
-未设置 `WEREAD_ENABLED` 或其值为 `true` 时，定时任务执行；设为 `false` 可停用，其他非空值也会跳过。手动触发仍可用。默认每天北京时间 **00:00（UTC 前一天 16:00）**，修改 `.github/workflows/daily-read.yml` 的 Cron 可调整。`config/actions.json` 设置目标时长、统计字段和签到适配；仓库变量 `WEREAD_BOOK_URL` 覆盖文件中的书籍链接。GitHub 工作流不会使用本地管理页面保存的计划，也不会托管常驻网页，GitHub Pages 无法运行本程序。
+未设置 `WEREAD_ENABLED` 或其值为 `true` 时，定时任务执行；设为 `false` 可停用，其他非空值也会跳过。手动触发仍可用。默认每天北京时间 **00:00（UTC 前一天 16:00）**，自动调度统一从 `.github/workflows/scheduled-read.yml` 进入，其 Cron 可调整。`config/actions.json` 设置目标时长、统计字段和签到适配；仓库变量 `WEREAD_BOOK_URL` 覆盖文件中的书籍链接。GitHub 工作流不会使用本地管理页面保存的计划，也不会托管常驻网页，GitHub Pages 无法运行本程序。
 
 **结果解释：** Actions 绿色只表示程序完成执行。是否计时、是否签到，应分别看摘要的“阅读核验”和“签到核验”；没有统计适配时是“待确认”，不是官方达标。工作流执行失败则显示红色。认证、配置或浏览器失败不会被当作成功。当前没有默认猜测的签到入口。
 
@@ -85,7 +89,7 @@ GitHub 调度可能延迟，不提供严格准点或补跑保证；定时工作�
 
 “飞书项目状态日报”每天北京时间 **18:00（UTC 10:00）** 向现有机器人推送一次报告，独立于阅读开关。首次部署该工作流也会推送一次，无需新增 Secrets。阅读未开启、被跳过、失败、超时或正在排队时，均会显示对应状态；若停用该日报工作流，就不再推送日报。
 
-报告显示每日阅读开关、GitHub 工作流是否启用、最近触发时间与状态，以及最近结束且未跳过任务的阅读请求计数、阅读核验和签到核验。只查询两个阅读工作流最近各 30 次触发；历史任务明确标注日期，不当作今日结果。结果附件过期、缺失或读取失败会明确提示。报告只读取 GitHub 元数据和结果附件，不访问账号、不触发阅读，也不证明当前登录态有效。GitHub 调度可能延迟或被平台停用，无法保证每天准时送达。
+报告显示每日阅读开关、GitHub 工作流是否启用、最近触发时间与状态，以及最近结束且未跳过任务的阅读请求计数、阅读核验和签到核验。查询每日阅读、扫码实测及定时入口三个工作流最近各 30 次触发；历史任务明确标注日期，不当作今日结果。结果附件过期、缺失或读取失败会明确提示。报告只读取 GitHub 元数据和结果附件，不访问账号、不触发阅读，也不证明当前登录态有效。GitHub 调度可能延迟或被平台停用，无法保证每天准时送达。
 
 需要随时查询时，点击飞书卡片的“手动查询 / 更新报告”，在 GitHub 页面选择 **Run workflow**（需仓库权限），随后报告会发送到飞书。也可执行：
 

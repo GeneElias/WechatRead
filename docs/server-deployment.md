@@ -1,38 +1,51 @@
-# 常驻服务器部署与切换
+# 外部触发器部署（替代服务器执行阅读）
 
-日期：2026-12-01（北京时间）。当前阶段：部署配置已准备，尚未连接目标服务器、安装或停用 GitHub 阅读任务。系统版本和 SSH 认证仍待确认。
+更新：2026-12-01（北京时间）。用户确认的架构：服务器只定时调用 GitHub；阅读代码、浏览器、微信读书登录态、飞书和官方统计密钥均留在 GitHub Actions。此前的服务器阅读执行方案已撤回。
 
-## 调度与补跑
+## 结构与时间
 
-`deploy/systemd/weread.timer` 在北京时间 00:00、06:00、12:00、18:00 检查任务。当天已成功执行则跳过；未运行或失败则再尝试。这里的成功是程序正常完成，不代表每日官方计时已核实。机器关机或定时器停用期间错过检查，恢复后由 `Persistent=true` 补一次检查，针对恢复当天执行，不追补历史日期。
+服务器 systemd timer → `scripts/github_trigger.py` → GitHub `scheduled-read.yml` → 去重检查 → 复用 `daily-read.yml` 阅读流程。
 
-`weread.server_runner` 通过进程文件锁防止本机并发，状态和加密会话存入 `/var/lib/weread`。只有当日每日模式成功返回并生成 `executed` 结果才写入成功标记；失败可在下一时点重试。跨日运行不标记次日已完成。每次保留独立结果目录。周六补时沿用官方累计核验与有界恢复。
+北京时间 00:00 发起，06:00、12:00、18:00 检查补跑；重启后由 `Persistent=true` 补一次当日检查。GitHub 原生零点计划迁至同一个入口作为备用，避免两条独立的自动阅读链路。GitHub runner 分配仍可能延迟。
 
-定时器不依赖 GitHub Actions 排队，但仍需要服务器在线、网络可用以及用户及时扫码。系统时间与时区数据库须正确。跨主机没有分布式锁，因此不能同时开启 GitHub 和服务器的阅读调度。
+检查最近两天三个账号相关工作流（定时入口、每日阅读、扫码实测）的记录，包括跨日运行。存在排队/运行/等待任务就跳过。只有当天实际阅读步骤和成功标记均成功、所属 job 与 workflow 成功，才视为程序已执行；只读检查、周日专项补读和仅入口检查不算完成。官方每日计时是否达标仍单独报告。过期日期请求跳过。
 
-## 安装前确认
+服务器调用有本地文件锁；GitHub 入口以独立并发组串行检查，账号阅读沿用原有并发组。API 查询失败时退出报错，不猜测已成功，也不盲目重复提交。手动直接运行每日阅读仍保留，使用时应避免同时操作多个入口。
 
-确认 SSH 用户、可信主机指纹、系统版本、Python 3.12+、可用磁盘/内存及 Chromium 依赖。不要重装现有系统或清空已有服务。当前模板使用 `/opt/weread`、专用账号 `weread`、systemd 和环境文件；最终安装命令须按实际系统调整。
+## 服务器需要什么
 
-配置文件：
+只需系统 Python 3.11+、systemd、Git 和一个 GitHub fine-grained Token：仅选 `GeneElias/WechatRead`，Repository permissions 的 **Actions: Read and write**，Metadata 为默认读取。设置适当有效期并在到期前更新。Token 存于 root 持有、权限 0600 的 `/etc/weread-trigger/trigger.env`，不经聊天、仓库或命令行传递。专用进程账号为 `weread-trigger`。
 
-- `deploy/systemd/weread.service`：专用用户、350 分钟执行上限、0700 状态目录。
-- `deploy/systemd/weread.timer`：四个检查时点，重启补检查。
-- `deploy/weread.env.example`：所需环境变量名称，不包含真实密钥。
+无需 Chromium、项目虚拟环境、飞书 Webhook、签名密钥或微信读书 API Key。触发器不调用微信读书，也不发送飞书消息。
 
-在服务器安装锁定依赖与 Playwright Chromium 后，将代码置于 `/opt/weread`，使 `weread` 用户可以读取虚拟环境、配置和浏览器文件。环境变量文件使用 `/etc/weread/weread.env`，由 root 持有并设为 0600。实际值在服务器或受保护终端中填写，不通过聊天和仓库传递。浏览器缓存应位于服务声明的 `/opt/weread/.data/browsers`。
+## 一次安装及旧方案回滚
 
-## 验收和切换顺序
+在服务器已有 root SSH 终端执行：
 
-1. 检查目标服务器现有服务、系统与连通性；安装代码和依赖，暂不启用定时器。
-2. 配置飞书及官方统计密钥。GitHub Secrets 不能通过 API 读回原值；须通过安全渠道在服务器重新配置。新服务器可以重新扫码生成加密会话，无需复制明文 Cookie。
-3. 在没有 GitHub 账号任务运行时进行只读登录及统计检查，确认网页和通知链路。随后暂停 GitHub 阅读和扫码实测工作流，确认没有排队/运行的任务，再进行服务器完整阅读验收。
-4. 使用服务启动一次完整任务，检查结果、登录态和成功标记。再次启动应跳过当天已成功任务。
-5. 安装两个 unit 文件到 `/etc/systemd/system/`，执行 `systemctl daemon-reload`，验收通过后执行 `systemctl enable --now weread.timer`。使用 `systemctl list-timers weread.timer` 检查下次时间，`journalctl -u weread.service` 查看结果。
-6. GitHub 状态日报只读取 GitHub 历史，不包含服务器执行结果。正式切换时停用该日报，或另行完成服务器状态报告适配；服务器每次实际阅读仍通过现有飞书机器人通知。
+```bash
+cd /opt/weread
+git pull --ff-only origin main
+python3 scripts/install_trigger.py
+```
 
-## 回退与维护
+出现隐藏输入提示时粘贴上面的 Token。安装器先检查 GitHub 读取权限，再回滚专用旧环境，最后首次检查并启用新 timer。首次检查可能触发真实阅读，仍由 GitHub 和现有飞书完成。
 
-回退前执行 `systemctl disable --now weread.timer`，确认正在运行的 `weread.service` 已结束，再恢复 GitHub 阅读调度。不要通过删除成功标记代替正常补跑判断；人工重新阅读可能重复计时。备份 `/var/lib/weread` 和受保护的配置文件，控制访问权限；结果目录和成功标记的保留清理需纳入服务器维护。
+安装器只接受本项目旧 unit，遇到同名未知服务会停止。清理旧 `weread.service/timer`、项目 `.venv`、下载的浏览器、`/opt/weread-tools`、`/opt/weread-python`、`/var/lib/weread` 及 `/etc/weread/weread.env`；原专用账号 home 匹配时移除 `weread` 用户。保留源码仓库、系统 Python、Git 和其他系统软件，以及不确定是否共享的 `/root` uv 安装。旧配置含密钥，不打印或提交。
 
-本次新增本地测试覆盖同日去重、跨日重新执行、失败重试、持久化会话目录复用、文件锁、跨日结束和部分结果不冒充成功。systemd 日历表达式已用 `systemd-analyze calendar` 验证；真实服务器安装及完整运行仍未验收。
+若已有触发器配置，安装器停止而不覆盖。排错时先查看服务日志和当前安装状态，避免重复输入和覆盖凭据。尚未具备服务器认证/控制能力时，只能发布仓库文件，不能将其表述为已安装到服务器。
+
+## 验收与维护
+
+```bash
+systemctl list-timers weread-trigger.timer --no-pager
+journalctl -u weread-trigger.service -n 20 --no-pager
+systemctl start weread-trigger.service
+```
+
+日志只包含日期、决策或安全的错误类型，不包含 Token。决策 `dispatched` 只代表 GitHub 接受请求，不能代表阅读已成功。需在 GitHub 定时入口检查实际开始、结束和结果。原飞书 GitHub 状态日报继续使用，已支持新入口并排除仅检查的跳过记录。
+
+暂停外部触发用 `systemctl disable --now weread-trigger.timer`；GitHub 原生备用仍可能执行。完全暂停自动阅读可设置仓库变量 `WEREAD_ENABLED=false`。轮换 Token 时在服务器修改受保护环境文件，随后手动启动一次检查。
+
+## 当前验收范围
+
+本地测试覆盖重复提交防护、实际阅读成功判定、跨日和日期约束、分页及日报跳过检查；日历表达式已验证。仓库发布与服务器真实安装是两个状态，后者须以目标主机安装结果为准。

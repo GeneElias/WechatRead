@@ -1,0 +1,22 @@
+[Unit]
+Description=Trigger WeRead GitHub Actions when daily execution is missing
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=weread-trigger
+Group=weread-trigger
+WorkingDirectory=/opt/weread
+EnvironmentFile=/etc/weread-trigger/trigger.env
+Environment=PYTHONUTF8=1
+Environment=PYTHONIOENCODING=utf-8
+ExecStart=/usr/bin/python3 /opt/weread/scripts/github_trigger.py
+TimeoutStartSec=5min
+StateDirectory=weread-trigger
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true

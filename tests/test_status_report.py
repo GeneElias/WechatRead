@@ -33,6 +33,8 @@ def test_reports_latest_state_without_calling_old_evidence_today(latest_status, 
         def handle(request):
             requests.append(request.url.path)
             path = request.url.path
+            if path.endswith("/scheduled-read.yml/runs"):
+                return httpx.Response(200, json={"workflow_runs": []})
             if path.endswith("/daily-read.yml"):
                 return httpx.Response(200, json={"state": "active"})
             if path.endswith("/daily-read.yml/runs"):
@@ -72,6 +74,8 @@ def test_unavailable_results_still_report_workflow_failure(mode):
         item = run(10, conclusion="failure")
         def handle(request):
             path = request.url.path
+            if path.endswith("/scheduled-read.yml/runs"):
+                return httpx.Response(200, json={"workflow_runs": []})
             if path.endswith("/daily-read.yml"):
                 return httpx.Response(200, json={"state": "active"})
             if path.endswith("/runs"):
@@ -133,3 +137,29 @@ def test_feature_inspection_is_not_reported_as_daily_reading():
     text = json.dumps(make_card('owner/repo', snapshot, True), ensure_ascii=False)
     assert '未执行阅读或领取，不代表今日已完成阅读' in text
     assert '4小时12分2秒' in text
+
+
+def test_entry_only_skip_does_not_replace_reading_evidence():
+    async def scenario():
+        entry = {**run(20), 'path': '.github/workflows/scheduled-read.yml'}
+        previous = run(10, conclusion='failure')
+        def handle(request):
+            path = request.url.path
+            if path.endswith('/daily-read.yml'):
+                return httpx.Response(200, json={'state': 'active'})
+            if path.endswith('/scheduled-read.yml/runs'):
+                return httpx.Response(200, json={'workflow_runs': [entry]})
+            if path.endswith('/daily-read.yml/runs'):
+                return httpx.Response(200, json={'workflow_runs': [previous]})
+            if path.endswith('/feishu-login-test.yml/runs'):
+                return httpx.Response(200, json={'workflow_runs': []})
+            if path.endswith('/jobs'):
+                return httpx.Response(200, json={'jobs': [{'steps': []}]})
+            if path.endswith('/artifacts'):
+                return httpx.Response(200, json={'artifacts': []})
+            raise AssertionError(path)
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+            snapshot = await GitHubStatus(client, 'owner/repo').collect()
+        assert snapshot['latest']['conclusion'] == 'skipped'
+        assert snapshot['completed']['id'] == 10
+    asyncio.run(scenario())

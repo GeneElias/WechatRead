@@ -1,8 +1,6 @@
 name: 每日微信读书
 
 on:
-  schedule:
-    - cron: '0 16 * * *' # 北京时间次日 00:00，GitHub 调度可能延迟
   workflow_dispatch:
     inputs:
       inspect_features:
@@ -97,6 +95,9 @@ jobs:
             args+=("--sunday-catch-up-date=$SUNDAY_CATCH_UP_DATE")
           fi
           python -m weread.cloud run "${args[@]}"
+      - name: 确认每日阅读执行完成
+        if: success() && !inputs.inspect_features && inputs.sunday_catch_up_date == ''
+        run: echo "Daily reading process completed; official credit remains separately verified."
       - name: 保存刷新后的加密登录态
         if: always() && !cancelled()
         uses: actions/cache/save@v4
