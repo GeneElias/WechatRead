@@ -15,6 +15,7 @@ from .models import Settings
 from .store import now
 from .feishu import Feishu, NotificationError
 from .remote_login import ensure_login
+from .daily import read_to_daily_target
 from .features import check_weekly
 from .rewards import check_rewards
 from .feature_report import feature_lines
@@ -134,21 +135,25 @@ async def run(settings_path: Path, data_dir: Path, report_dir: Path, browser_fac
         if mode == "daily":
             result["phase"] = "reading"
             print("开始阅读与官方结果核验", flush=True)
+            daily_runner = read_to_daily_target if settings.official_daily_enabled else None
             try:
-                result.update(await browser.run(settings))
+                result.update(await daily_runner(browser, settings) if daily_runner else await browser.run(settings))
             except LoginRequired:
                 if not remote:
                     raise
                 result["phase"] = "reading_login_recovery"
                 await ensure_login(browser, notifier)
                 result["phase"] = "reading"
-                result.update(await browser.run(settings))
+                result.update(await daily_runner(browser, settings) if daily_runner else await browser.run(settings))
         if settings.rewards_enabled and mode != "weekly_makeup":
             result["phase"] = "rewards"
             result["rewards"] = await check_rewards(browser)
         result["status"] = "executed"
         result["phase"] = "completed"
         exit_code = 0
+        if mode == 'daily' and settings.official_daily_enabled and result.get('daily', {}).get('status') != 'confirmed_by_official':
+            result['status'] = 'partial'
+            exit_code = 1
         weekly_status = result.get("weekly", {}).get("status")
         if weekly_status not in (None, "not_saturday", "confirmed_by_official", "observed"):
             result["status"] = "partial"
@@ -188,9 +193,9 @@ async def run(settings_path: Path, data_dir: Path, report_dir: Path, browser_fac
         private_write(report_dir / "result.json", json.dumps(result, ensure_ascii=False, indent=2))
         # Public diagnostics contain statuses only; no URLs, QR payloads,
         # credential values, book identifiers or account information.
-        diagnostic = {name: result.get(name) for name in ("status", "phase", "reading", "checkin", "notification", "notification_error_code", "elapsed_seconds")}
+        diagnostic = {name: result.get(name) for name in ("status", "phase", "reading", "checkin", "notification", "notification_error_code", "elapsed_seconds", "daily")}
         print("::notice title=微信读书执行状态::" + json.dumps(diagnostic, ensure_ascii=False), flush=True)
-        labels = {"confirmed_by_page":"页面字段已确认", "pending_verification":"待确认", "not_configured":"未配置"}
+        labels = {"confirmed_by_official":"官方累计已确认", "confirmed_by_page":"页面字段已确认", "pending_verification":"待确认", "not_configured":"未配置"}
         summary = "\n".join([
             "## 微信读书每日任务", "",
             f"- 执行状态：{result['status']}",

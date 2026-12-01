@@ -9,5 +9,6 @@
   "checkin_button": "",
   "checkin_success": "",
   "rewards_enabled": true,
-  "weekly_enabled": true
+  "weekly_enabled": true,
+  "official_daily_enabled": true
 }

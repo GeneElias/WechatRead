@@ -1,6 +1,6 @@
 """Official statistics contract: Tencent/WeChatReading skills/readdata.md.
 
-Only the current natural week's totalReadTime (seconds) is accepted. Credentials
+Current-week totals and explicit current-day buckets are validated. Credentials
 and raw gateway responses must never enter reports, exceptions or logs.
 """
 from datetime import datetime, timedelta
@@ -64,7 +64,7 @@ class OfficialStatistics:
             pass
         raise StatisticsUnavailable('api_key_unavailable')
 
-    async def weekly(self, current=None):
+    async def detail(self, current=None):
         current = current or datetime.now(TZ)
         key = await self.existing_key()
         try:
@@ -72,8 +72,33 @@ class OfficialStatistics:
                 response = await client.post(GATEWAY, headers={'Authorization': 'Bearer ' + key},
                     json={'api_name': '/readdata/detail', 'mode': 'weekly', 'baseTime': 0, 'skill_version': SKILL_VERSION})
                 response.raise_for_status()
-                return weekly_seconds(response.json(), current)
+                body = response.json()
+                weekly_seconds(body, current)
+                return body
         except StatisticsUnavailable:
             raise
         except Exception:
             raise StatisticsUnavailable('statistics_request_failed') from None
+
+
+    async def weekly(self, current=None):
+        current = current or datetime.now(TZ)
+        return weekly_seconds(await self.detail(current), current)
+
+    async def daily(self, current=None):
+        current = current or datetime.now(TZ)
+        return daily_seconds(await self.detail(current), current)
+
+
+def daily_seconds(body, current):
+    total = weekly_seconds(body, current)
+    midnight = current.astimezone(TZ).replace(hour=0, minute=0, second=0, microsecond=0)
+    buckets = body.get('readTimes')
+    key = str(int(midnight.timestamp()))
+    # Never treat an omitted bucket, stale period or unknown schema as zero.
+    if not isinstance(buckets, dict) or key not in buckets:
+        raise StatisticsUnavailable('daily_bucket_unavailable')
+    seconds = buckets[key]
+    if type(seconds) is not int or not 0 <= seconds <= min(86400, total):
+        raise StatisticsUnavailable('duration_not_verified')
+    return seconds

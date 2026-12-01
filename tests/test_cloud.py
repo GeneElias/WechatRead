@@ -202,3 +202,38 @@ def test_daily_login_recovery_is_bounded(tmp_path, monkeypatch, expires_again):
     assert calls == {'login': 2, 'read': 2}
     result = json.loads((tmp_path/'reports/result.json').read_text())
     assert result['status'] == ('needs_login' if expires_again else 'executed')
+
+
+@pytest.mark.parametrize('verified', [False, True])
+def test_cloud_requires_official_daily_goal_when_enabled(tmp_path, monkeypatch, verified):
+    from weread import cloud
+    monkeypatch.setenv('WEREAD_SESSION_KEY', Fernet.generate_key().decode())
+    monkeypatch.setenv('WEREAD_REMOTE_LOGIN', 'true')
+    monkeypatch.delenv('FEISHU_WEBHOOK_URL', raising=False)
+    config = tmp_path/'config.json'
+    config.write_text(json.dumps({'book_url': 'https://weread.qq.com/web/reader/test',
+                                  'official_daily_enabled': True}))
+    async def restore(browser, state):
+        pass
+    async def login(browser, notifier):
+        pass
+    async def daily(browser, settings):
+        return {'reading': 'confirmed_by_official' if verified else 'pending_verification',
+                'daily': {'status': 'confirmed_by_official' if verified else 'budget_exhausted',
+                          'after_seconds': 300 if verified else 120, 'target_seconds': 300}}
+    class Fixture:
+        def __init__(self, data_dir):
+            pass
+        async def run(self, settings):
+            pytest.fail('unverified legacy reader must not be used')
+        async def saved_session(self):
+            return False
+        async def close(self):
+            pass
+    monkeypatch.setattr(cloud, 'restore', restore)
+    monkeypatch.setattr(cloud, 'ensure_login', login)
+    monkeypatch.setattr(cloud, 'read_to_daily_target', daily)
+    code = asyncio.run(run(config, tmp_path/'data', tmp_path/'reports', Fixture))
+    assert code == (0 if verified else 1)
+    result = json.loads((tmp_path/'reports/result.json').read_text())
+    assert result['status'] == ('executed' if verified else 'partial')

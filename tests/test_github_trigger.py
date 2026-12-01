@@ -77,3 +77,8 @@ def test_cycle_boundary_is_exactly_nine_beijing():
     before = datetime(2026, 12, 2, 8, 59, 59, tzinfo=TZ)
     assert cycle_date(before).isoformat() == '2026-12-01'
     assert cycle_date(before + timedelta(seconds=1)).isoformat() == '2026-12-02'
+
+
+def test_legacy_program_completion_is_not_official_daily_success():
+    runs = [{'id': 1, 'status': 'completed', 'conclusion': 'success'}]
+    assert decision(API(runs, success_jobs(name='确认每日阅读执行完成')), NOW) == 'run'

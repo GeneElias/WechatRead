@@ -12,6 +12,8 @@ WEEKLY = {
     'day_changed': '已跨北京时间自然日，停止补时，未确认当天达标',
 }
 REASONS = {
+    'daily_execution_failed': '日目标阅读或核验中断，未确认达标',
+    'daily_bucket_unavailable': '未取得可核验的北京时间今日分桶，未确认达标',
     'login_required': '登录失效或扫码等待超时',
     'recovery_failed': '补时恢复失败，请检查登录和网络',
     'api_key_unavailable': '未配置官方 API Key；请在官方 Skills 页面获取并保存为 GitHub Secret WEREAD_API_KEY',
@@ -36,6 +38,21 @@ def feature_lines(result):
     lines = []
     if result.get("mode") == "feature_inspection":
         lines.append("本次为只读能力核实，未执行阅读或领取，不代表今日已完成阅读")
+    daily = result.get('daily')
+    if isinstance(daily, dict):
+        labels = {'confirmed_by_official': '官方今日累计已达目标',
+                  'unavailable': '无法核实官方今日累计，未确认达标',
+                  'budget_exhausted': '已达运行上限，今日目标未确认',
+                  'no_official_progress': '连续未见官方增长，已停止本次阅读',
+                  'day_changed': '任务跨日，今日目标未确认'}
+        lines.append('每日目标：' + labels.get(daily.get('status'), '未确认'))
+        after = daily.get('after_seconds')
+        if type(after) is int:
+            lines.append(f'官方今日累计（阅读/收听）：{after // 60}分{after % 60}秒')
+            remaining = max(0, daily.get('target_seconds', 300) - after)
+            lines.append(f'距每日目标：{remaining // 60}分{remaining % 60}秒')
+        if daily.get('reason') in REASONS:
+            lines.append('日统计说明：' + REASONS[daily['reason']])
     weekly = result.get('weekly')
     if isinstance(weekly, dict):
         label = '周日手动补跑' if result.get('mode') == 'weekly_makeup' else '周六补时'

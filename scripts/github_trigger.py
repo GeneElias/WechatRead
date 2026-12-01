@@ -14,7 +14,7 @@ from urllib.request import Request, urlopen
 TZ = timezone(timedelta(hours=8))
 WORKFLOWS = ('scheduled-read.yml', 'daily-read.yml', 'feishu-login-test.yml')
 ACTIVE = {'queued', 'in_progress', 'waiting', 'pending', 'requested'}
-MARKER = '确认每日阅读执行完成'
+MARKER = '官方今日阅读目标已核实'
 
 
 def cycle_date(current):

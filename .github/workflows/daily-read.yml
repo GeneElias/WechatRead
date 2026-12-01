@@ -95,9 +95,21 @@ jobs:
             args+=("--sunday-catch-up-date=$SUNDAY_CATCH_UP_DATE")
           fi
           python -m weread.cloud run "${args[@]}"
-      - name: 确认每日阅读执行完成
+      - name: 官方今日阅读目标已核实
         if: success() && !inputs.inspect_features && inputs.sunday_catch_up_date == ''
-        run: echo "Daily reading process completed; official credit remains separately verified."
+        run: |
+          python - <<'PYVERIFY'
+          import json
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+          result = json.load(open('reports/result.json'))
+          daily = result.get('daily', {})
+          assert result.get('mode') == 'daily'
+          assert daily.get('status') == 'confirmed_by_official'
+          assert daily.get('date') == datetime.now(ZoneInfo('Asia/Shanghai')).date().isoformat()
+          assert type(daily.get('after_seconds')) is int and daily['after_seconds'] >= daily['target_seconds']
+          print('Official current-day target verified.')
+          PYVERIFY
       - name: 保存刷新后的加密登录态
         if: always() && !cancelled()
         uses: actions/cache/save@v4

@@ -19,9 +19,9 @@ LABELS = {
     "skipped": "已跳过", "timed_out": "超时", "in_progress": "运行中",
     "queued": "排队中", "waiting": "等待中", "requested": "已请求",
     "pending": "等待中", "action_required": "需要处理", "neutral": "未产生结论",
-    "confirmed_by_page": "页面字段已确认", "pending_verification": "待确认",
+    "confirmed_by_official": "官方累计已确认", "confirmed_by_page": "页面字段已确认", "pending_verification": "待确认",
     "not_configured": "未配置", "executed": "已执行", "failed": "失败",
-    "partial": "部分执行，周目标未核实",
+    "partial": "部分执行，日目标或周目标未核实",
     "needs_login": "需要重新扫码", "notification_failed": "通知失败",
 }
 
@@ -89,7 +89,7 @@ class GitHubStatus:
         for run in runs:
             if run.get('path', '').endswith('/scheduled-read.yml') and run['status'] == 'completed' and run['conclusion'] == 'success':
                 jobs = await self.get(f"/actions/runs/{int(run['id'])}/attempts/{int(run.get('run_attempt', 1))}/jobs?per_page=100")
-                if not any(step.get('name') == '确认每日阅读执行完成' and step.get('conclusion') == 'success'
+                if not any(step.get('name') == '官方今日阅读目标已核实' and step.get('conclusion') == 'success'
                            for job in jobs['jobs'] for step in job.get('steps', [])):
                     run['conclusion'] = 'skipped'
         completed = next((run for run in runs if run["status"] == "completed" and run["conclusion"] != "skipped"), None)

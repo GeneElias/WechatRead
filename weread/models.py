@@ -18,6 +18,7 @@ class Settings(BaseModel):
     checkin_success: str = ""
     rewards_enabled: bool = False
     weekly_enabled: bool = False
+    official_daily_enabled: bool = False
 
     @field_validator("book_url", "statistics_url", "checkin_url")
     @classmethod
