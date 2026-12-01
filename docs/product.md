@@ -59,3 +59,6 @@ cd /opt/weread && git pull --ff-only origin main
 ```
 
 此修复不等于已查清两分钟入账的唯一根因，真实运行结果仍以新报告中的官方今日累计为准。
+
+
+2026-12-01 [部署后的真实补读验收](https://github.com/GeneElias/WechatRead/actions/runs/46632759292)成功：官方今日累计由 150 秒（2分30秒）增加到 300 秒（5分钟），本次本地阅读 210 秒，报告 `confirmed_by_official`，飞书通知已发送。修复版本本地 98 项测试通过，GitHub 自动测试通过。该证据确认本次已达标，不代表以后所有运行必然计时成功；VPS 仍须同步新的去重脚本。
