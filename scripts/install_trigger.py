@@ -9,12 +9,25 @@ import pwd
 import shutil
 import subprocess
 import sys
+from urllib.error import HTTPError
 
 ROOT = Path('/opt/weread')
 
 
 def command(*args, check=True):
     return subprocess.run(args, check=check)
+
+
+def failure_message(error):
+    if isinstance(error, HTTPError):
+        hints = {
+            401: 'Token invalid or expired. Create a new token and paste only its value.',
+            403: 'Access denied. Select this repository, Actions read/write, and check owner approval or rate limits.',
+            404: 'Repository or workflow not visible. Check resource owner and selected repository GeneElias/WechatRead.',
+            429: 'GitHub rate limit reached. Retry later.',
+        }
+        return f'GitHub HTTP {error.code}. ' + hints.get(error.code, 'GitHub request failed; retry after checking service availability.')
+    return 'Installation stopped (' + type(error).__name__ + '). Inspect service status before retrying.'
 
 
 def install():
@@ -99,5 +112,5 @@ if __name__ == '__main__':
     try:
         install()
     except Exception as error:
-        print('Installation stopped (' + type(error).__name__ + '). No credentials printed. Inspect service status before retrying.', file=sys.stderr)
+        print(failure_message(error) + ' No credentials printed.', file=sys.stderr)
         raise SystemExit(1)
