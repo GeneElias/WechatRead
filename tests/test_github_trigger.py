@@ -82,3 +82,16 @@ def test_cycle_boundary_is_exactly_nine_beijing():
 def test_legacy_program_completion_is_not_official_daily_success():
     runs = [{'id': 1, 'status': 'completed', 'conclusion': 'success'}]
     assert decision(API(runs, success_jobs(name='确认每日阅读执行完成')), NOW) == 'run'
+
+
+def test_saturday_daily_success_alone_cannot_suppress_weekly_catchup():
+    from scripts.github_trigger import WEEKLY_MARKER
+    saturday = datetime(2026, 12, 5, 15, tzinfo=TZ)
+    runs = [{'id': 1, 'status': 'completed', 'conclusion': 'success'}]
+    jobs = success_jobs(time='2026-12-05T01:15:00Z')
+    assert decision(API(runs, jobs), saturday) == 'run'
+    jobs[0]['steps'].append({'name': WEEKLY_MARKER, 'conclusion': 'success',
+                             'started_at': '2026-12-05T01:15:00Z'})
+    assert decision(API(runs, jobs), saturday) == 'done'
+    jobs[0]['steps'][-1]['conclusion'] = 'failure'
+    assert decision(API(runs, jobs), saturday) == 'run'

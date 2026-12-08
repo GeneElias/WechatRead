@@ -237,3 +237,43 @@ def test_cloud_requires_official_daily_goal_when_enabled(tmp_path, monkeypatch, 
     assert code == (0 if verified else 1)
     result = json.loads((tmp_path/'reports/result.json').read_text())
     assert result['status'] == ('executed' if verified else 'partial')
+
+
+def test_weekly_rollover_does_not_run_next_days_daily_reading(tmp_path, monkeypatch):
+    from datetime import datetime, timedelta
+    from weread import cloud
+    from weread.store import TZ
+    saturday = datetime(2026, 12, 5, 21, tzinfo=TZ)
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return (saturday+timedelta(days=1)).astimezone(tz or TZ)
+    monkeypatch.setattr(cloud, 'datetime', Clock)
+    monkeypatch.setattr(cloud, 'now', lambda: saturday.isoformat())
+    monkeypatch.setenv('WEREAD_SESSION_KEY', Fernet.generate_key().decode())
+    monkeypatch.setenv('WEREAD_REMOTE_LOGIN', 'true')
+    monkeypatch.delenv('FEISHU_WEBHOOK_URL', raising=False)
+    config = tmp_path/'config.json'
+    config.write_text(json.dumps({'book_url': 'https://weread.qq.com/web/reader/test',
+                                  'official_daily_enabled': True, 'weekly_enabled': True}))
+    async def noop(*args):
+        pass
+    async def weekly(*args, **kwargs):
+        return {'weekly': {'status': 'day_changed', 'after_seconds': 9000}}
+    async def forbidden(*args):
+        pytest.fail('must not execute Sunday reading after Saturday catch-up')
+    class Fixture:
+        def __init__(self, path):
+            pass
+        async def saved_session(self):
+            return False
+        async def close(self):
+            pass
+    monkeypatch.setattr(cloud, 'restore', noop)
+    monkeypatch.setattr(cloud, 'ensure_login', noop)
+    monkeypatch.setattr(cloud, 'check_weekly', weekly)
+    monkeypatch.setattr(cloud, 'read_to_daily_target', forbidden)
+    assert asyncio.run(run(config, tmp_path/'data', tmp_path/'reports', Fixture)) == 1
+    result = json.loads((tmp_path/'reports/result.json').read_text())
+    assert result['weekly']['after_seconds'] == 9000
+    assert result['daily']['status'] == 'day_changed'

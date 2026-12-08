@@ -2,7 +2,7 @@
 import argparse
 import asyncio
 import base64
-from datetime import date
+from datetime import date, datetime
 import hashlib
 import json
 import os
@@ -12,7 +12,7 @@ from cryptography.fernet import Fernet, InvalidToken
 
 from .browser import Browser, LoginRequired
 from .models import Settings
-from .store import now
+from .store import now, TZ
 from .feishu import Feishu, NotificationError
 from .remote_login import ensure_login
 from .daily import read_to_daily_target
@@ -132,7 +132,12 @@ async def run(settings_path: Path, data_dir: Path, report_dir: Path, browser_fac
             await ensure_login(browser, notifier)
         weekly_options = {"recover": recover_weekly} if remote else {}
         result.update(await check_weekly(browser, settings, inspect_only=inspect_only, sunday_date=sunday_date, **weekly_options))
-        if mode == "daily":
+        crossed_day = datetime.fromisoformat(result['started']).astimezone(TZ).date() != datetime.now(TZ).date()
+        if mode == 'daily' and crossed_day:
+            result.update(reading='pending_verification', daily={
+                'status': 'day_changed', 'date': datetime.fromisoformat(result['started']).astimezone(TZ).date().isoformat(),
+                'target_seconds': settings.target_minutes * 60, 'after_seconds': None})
+        if mode == "daily" and not crossed_day:
             result["phase"] = "reading"
             print("开始阅读与官方结果核验", flush=True)
             daily_runner = read_to_daily_target if settings.official_daily_enabled else None
@@ -193,7 +198,7 @@ async def run(settings_path: Path, data_dir: Path, report_dir: Path, browser_fac
         private_write(report_dir / "result.json", json.dumps(result, ensure_ascii=False, indent=2))
         # Public diagnostics contain statuses only; no URLs, QR payloads,
         # credential values, book identifiers or account information.
-        diagnostic = {name: result.get(name) for name in ("status", "phase", "reading", "checkin", "notification", "notification_error_code", "elapsed_seconds", "daily")}
+        diagnostic = {name: result.get(name) for name in ("status", "phase", "reading", "checkin", "notification", "notification_error_code", "elapsed_seconds", "daily", "weekly", "requests")}
         print("::notice title=微信读书执行状态::" + json.dumps(diagnostic, ensure_ascii=False), flush=True)
         labels = {"confirmed_by_official":"官方累计已确认", "confirmed_by_page":"页面字段已确认", "pending_verification":"待确认", "not_configured":"未配置"}
         summary = "\n".join([

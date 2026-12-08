@@ -15,6 +15,7 @@ REASONS = {
     'daily_execution_failed': '日目标阅读或核验中断，未确认达标',
     'daily_bucket_unavailable': '未取得可核验的北京时间今日分桶，未确认达标',
     'login_required': '登录失效或扫码等待超时',
+    'no_official_progress': '连续未见官方增长，已尝试恢复阅读页面',
     'recovery_failed': '补时恢复失败，请检查登录和网络',
     'api_key_unavailable': '未配置官方 API Key；请在官方 Skills 页面获取并保存为 GitHub Secret WEREAD_API_KEY',
     'api_upgrade_required': '官方 API 要求升级，需更新适配',
@@ -70,6 +71,13 @@ def feature_lines(result):
             lines.append('补时失败阶段：' + phases[weekly['failure_phase']])
         if weekly.get('recovery_attempts'):
             lines.append(f"补时自动恢复次数：{weekly['recovery_attempts']}")
+        elapsed = weekly.get('elapsed_seconds')
+        if type(elapsed) is int:
+            lines.append(f'周补时本地运行：{elapsed // 60}分{elapsed % 60}秒')
+        before, after = weekly.get('before_seconds'), weekly.get('after_seconds')
+        if type(before) is int and type(after) is int and after >= before:
+            delta = after - before
+            lines.append(f'补时期间官方周累计变化：{delta // 60}分{delta % 60}秒')
         if weekly.get('reason') in REASONS:
             lines.append('周统计说明：' + REASONS[weekly['reason']])
     rewards = result.get('rewards')

@@ -1,5 +1,6 @@
 """Saturday Beijing catch-up, verified only by official current-week statistics."""
 import asyncio
+import json
 from datetime import datetime, timedelta
 import time
 
@@ -9,7 +10,7 @@ from .store import TZ
 
 TARGET = 5 * 3600
 BUDGET = 320 * 60
-CHUNK = 15 * 60
+CHUNK = 2 * 60
 
 
 async def _attempt(browser, settings, statistics=None, clock=None, monotonic=None, sleep=asyncio.sleep, budget=BUDGET, minimum=None, sunday_date=None):
@@ -17,7 +18,7 @@ async def _attempt(browser, settings, statistics=None, clock=None, monotonic=Non
     monotonic = monotonic or time.monotonic
     started = clock().astimezone(TZ)
     result = {'status': 'not_saturday', 'target_seconds': TARGET, 'before_seconds': None,
-              'after_seconds': None, 'elapsed_seconds': 0,
+              'after_seconds': None, 'elapsed_seconds': 0, 'chapter_advances': 0,
               'requests': {'sent': 0, 'accepted': 0, 'rejected': 0}}
     if sunday_date is not None:
         if started.weekday() != 6 or started.date() != sunday_date:
@@ -72,6 +73,7 @@ async def _attempt(browser, settings, statistics=None, clock=None, monotonic=Non
                 async with asyncio.timeout(max(0.01, min(remaining_budget, until_midnight))):
                     reading = await browser.read(seconds)
                 result['elapsed_seconds'] += reading['elapsed_seconds']
+                result['chapter_advances'] += reading.get('chapter_advances', 0)
                 for name in result['requests']:
                     result['requests'][name] += reading.get('requests', {}).get(name, 0)
                 result['failure_phase'] = 'statistics'
@@ -85,9 +87,13 @@ async def _attempt(browser, settings, statistics=None, clock=None, monotonic=Non
                         break
                     if attempt < 2:
                         await sleep(20)
+                print('::notice title=周目标核验::' + json.dumps({
+                    'before_seconds': result['before_seconds'], 'after_seconds': result['after_seconds'],
+                    'elapsed_seconds': result['elapsed_seconds'], 'chapter_advances': result['chapter_advances'],
+                    'requests': result['requests']}), flush=True)
                 stalled = stalled + 1 if result['after_seconds'] == previous else 0
                 if stalled >= 3:
-                    result['status'] = 'no_official_progress'
+                    result.update(status='no_official_progress', reason='no_official_progress')
                     break
     except LoginRequired:
         result.update(status='needs_login', reason='login_required')
@@ -108,7 +114,7 @@ async def catch_up(browser, settings, statistics=None, clock=None, monotonic=Non
     began = monotonic()
     combined = None
     retryable = {'weekly_execution_failed', 'statistics_request_failed',
-                 'reader_unavailable', 'login_required'}
+                 'reader_unavailable', 'login_required', 'no_official_progress'}
     for attempt in range(3):
         if attempt:
             if clock().astimezone(TZ).date() != started.date():
@@ -148,10 +154,11 @@ async def catch_up(browser, settings, statistics=None, clock=None, monotonic=Non
             before = combined['before_seconds']
             after = combined['after_seconds']
             elapsed = combined['elapsed_seconds'] + current['elapsed_seconds']
+            chapters = combined['chapter_advances'] + current['chapter_advances']
             counts = {k: combined['requests'][k] + current['requests'][k] for k in current['requests']}
             combined = {**current, 'before_seconds': before if before is not None else current['before_seconds'],
                         'after_seconds': current['after_seconds'] if current['after_seconds'] is not None else after,
-                        'elapsed_seconds': elapsed, 'requests': counts}
+                        'elapsed_seconds': elapsed, 'requests': counts, 'chapter_advances': chapters}
         combined['recovery_attempts'] = attempt
         if current.get('reason') not in retryable or (current['status'] == 'needs_login' and recover is None):
             break

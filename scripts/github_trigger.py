@@ -15,6 +15,7 @@ TZ = timezone(timedelta(hours=8))
 WORKFLOWS = ('scheduled-read.yml', 'daily-read.yml', 'feishu-login-test.yml')
 ACTIVE = {'queued', 'in_progress', 'waiting', 'pending', 'requested'}
 MARKER = '官方今日阅读目标已核实'
+WEEKLY_MARKER = '周六官方五小时目标已核实'
 
 
 def cycle_date(current):
@@ -85,6 +86,10 @@ def decision(api, current, ignore_run=None):
             steps = job.get('steps', [])
             if not any(s.get('name') == '执行阅读并核验结果' and s.get('conclusion') == 'success'
                        and timestamp_cycle(s['started_at']) == cycle_date(current) for s in steps):
+                continue
+            if current.astimezone(TZ).weekday() == 5 and not any(
+                    s.get('name') == WEEKLY_MARKER and s.get('conclusion') == 'success'
+                    and timestamp_cycle(s['started_at']) == cycle_date(current) for s in steps):
                 continue
             for step in steps:
                 if (step.get('name') == MARKER and step.get('conclusion') == 'success'

@@ -68,3 +68,31 @@ def test_real_chromium_page_flow(tmp_path):
         finally:
             await browser.close()
     asyncio.run(scenario())
+
+
+def test_reader_advances_chapter_only_at_scroll_end(tmp_path):
+    async def scenario():
+        browser = Browser(tmp_path)
+        await browser.open()
+        async def route(request):
+            await request.fulfill(content_type='text/html; charset=utf-8', body='''
+                <div style="height:5000px">chapter content</div>
+                <button onclick="document.body.dataset.advanced='yes'">下一章</button>
+                ''')
+        await browser.context.route('https://weread.qq.com/**', route)
+        try:
+            await browser.page.goto('https://weread.qq.com/web/reader/test')
+            assert await browser.advance_reader() == 0
+            assert await browser.page.get_attribute('body', 'data-advanced') is None
+            await browser.page.evaluate('window.scrollTo(0,document.body.scrollHeight)')
+            await browser.page.wait_for_timeout(200)
+            assert await browser.advance_reader() == 1
+            assert await browser.page.get_attribute('body', 'data-advanced') == 'yes'
+            # Ambiguous controls are never clicked.
+            await browser.page.evaluate("document.body.insertAdjacentHTML('beforeend','<button>下一章</button>')")
+            await browser.page.evaluate('window.scrollTo(0,document.body.scrollHeight)')
+            await browser.page.wait_for_timeout(200)
+            assert await browser.advance_reader() == 0
+        finally:
+            await browser.close()
+    asyncio.run(scenario())

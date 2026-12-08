@@ -110,6 +110,21 @@ jobs:
           assert type(daily.get('after_seconds')) is int and daily['after_seconds'] >= daily['target_seconds']
           print('Official current-day target verified.')
           PYVERIFY
+      - name: 周六官方五小时目标已核实
+        if: success() && !inputs.inspect_features && inputs.sunday_catch_up_date == ''
+        run: |
+          python - <<'PYVERIFY'
+          import json
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+          if datetime.now(ZoneInfo('Asia/Shanghai')).weekday() == 5:
+              weekly = json.load(open('reports/result.json')).get('weekly', {})
+              assert weekly.get('status') == 'confirmed_by_official'
+              assert type(weekly.get('after_seconds')) is int and weekly['after_seconds'] >= 18000
+              print('Official Saturday weekly target verified.')
+          else:
+              print('Not Saturday; no weekly completion claim.')
+          PYVERIFY
       - name: 保存刷新后的加密登录态
         if: always() && !cancelled()
         uses: actions/cache/save@v4

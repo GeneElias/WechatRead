@@ -154,6 +154,38 @@ class Browser:
         except Exception:
             return "pending_verification"
 
+    async def advance_reader(self):
+        """Turn a page, and use an unambiguous next-chapter control at the end.
+
+        Only normal reader UI is operated; no reading-time API is called here.
+        A header next-chapter button alone never justifies skipping content.
+        """
+        position = """() => {
+            const s = document.scrollingElement;
+            return s ? {top:s.scrollTop, height:s.scrollHeight, view:s.clientHeight} : null;
+        }"""
+        before = await self.page.evaluate(position)
+        await self.page.keyboard.press('PageDown')
+        # Let native scrolling and the reader's key handler settle.
+        await self.page.wait_for_timeout(150)
+        after = await self.page.evaluate(position)
+        if not before or not after:
+            return 0
+        at_end = (after['height'] > after['view'] + 2
+                  and after['top'] + after['view'] >= after['height'] - 2
+                  and abs(after['top'] - before['top']) < 1)
+        if not at_end:
+            return 0
+        next_chapter = self.page.get_by_text('下一章', exact=True).filter(visible=True)
+        if await next_chapter.count() != 1:
+            return 0
+        await next_chapter.click(timeout=5000)
+        await self.page.wait_for_load_state('domcontentloaded')
+        parsed = urlsplit(self.page.url)
+        if parsed.hostname != 'weread.qq.com' or '/web/reader/' not in parsed.path:
+            raise RuntimeError('reader_navigation_failed')
+        return 1
+
     async def read(self, seconds):
         """Operate the official reader; elapsed time is never treated as credited time."""
         counts = {"sent": 0, "accepted": 0, "rejected": 0}
@@ -173,18 +205,20 @@ class Browser:
         self.page.on("request", request)
         self.page.on("response", response)
         start = time.monotonic()
+        chapter_advances = 0
         try:
+            await self.page.bring_to_front()
             while time.monotonic() - start < seconds:
                 if not await self.saved_session():
                     raise LoginRequired("登录态缺失，请重新扫码")
                 if counts["rejected"] >= 3:
                     raise RuntimeError("阅读请求多次被拒绝，请检查官方页面状态")
-                await self.page.keyboard.press("PageDown")
+                chapter_advances += await self.advance_reader()
                 await self.page.wait_for_timeout(min(15000, max(1, (seconds - (time.monotonic() - start)) * 1000)))
         finally:
             self.page.remove_listener("request", request)
             self.page.remove_listener("response", response)
-        return {"elapsed_seconds": round(time.monotonic() - start), "requests": counts}
+        return {"elapsed_seconds": round(time.monotonic() - start), "requests": counts, "chapter_advances": chapter_advances}
 
     async def run(self, settings: Settings):
         async with self.lock:

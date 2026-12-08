@@ -74,7 +74,7 @@ class Feishu:
     async def result(self, result):
         names = {"confirmed_by_official":"官方累计已确认", "confirmed_by_page":"页面字段已确认", "pending_verification":"待确认", "not_configured":"未配置"}
         text = (f"执行：{result['status']}\n阅读：{names.get(result['reading'], '待确认')}\n"
-                f"签到：{names.get(result['checkin'], '待确认')}\n本地运行：{result.get('elapsed_seconds', 0)} 秒\n"
+                f"签到：{names.get(result['checkin'], '待确认')}\n每日阅读本地运行：{result.get('elapsed_seconds', 0)} 秒\n"
                 f"阶段：{result.get('phase', 'unknown')}\n说明：{result.get('message', '无')}\n"
                 "程序完成不代表官方计时或签到达标，请以核验状态为准。")
         text += "\n" + "\n".join(feature_lines(result))

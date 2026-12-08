@@ -7,7 +7,7 @@ import pytest
 
 from weread.models import Settings
 from weread.official import OfficialStatistics, StatisticsUnavailable, weekly_seconds, week_start
-from weread.weekly import catch_up, TARGET, BUDGET
+from weread.weekly import catch_up, TARGET, BUDGET, CHUNK
 from weread.feature_report import feature_lines
 
 SATURDAY = datetime(2026, 11, 14, 1, 17, tzinfo=timezone.utc)  # Beijing 09:17
@@ -120,7 +120,7 @@ def test_weekly_already_met_does_not_read(before):
 def test_weekly_closes_actual_deficit_and_rechecks_official():
     result, reads = asyncio.run(weekly_scenario([TARGET-1000, TARGET-100, TARGET]))
     assert result['status'] == 'confirmed_by_official'
-    assert reads == [900, 160]
+    assert reads == [CHUNK, CHUNK]
     assert result['after_seconds'] == TARGET
     assert result['requests']['accepted'] == 2
 
@@ -139,7 +139,8 @@ def test_weekly_safety_stops(values, options, expected):
     if expected in ('not_saturday',) or isinstance(values[0], Exception):
         assert reads == []
     if expected == 'no_official_progress':
-        assert len(reads) == 3
+        assert len(reads) == 9
+        assert result['recovery_attempts'] == 2
 
 
 def test_rewards_probe_does_not_click_unscoped_claim_button(tmp_path):
@@ -219,7 +220,7 @@ def test_weekly_recovers_and_rechecks_before_reading(failure):
                                 sleep=sleep, recover=recover)
         assert result['status'] == 'confirmed_by_official'
         assert result['before_seconds'] == TARGET-1000
-        assert state['reads'] == [900, 160]
+        assert state['reads'] == [CHUNK, CHUNK]
         assert state['recoveries'] == 1
         assert 'private' not in str(result)
     asyncio.run(scenario())
