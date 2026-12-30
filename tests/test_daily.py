@@ -86,3 +86,21 @@ def test_missing_bucket_allows_only_one_initial_minute_then_requires_evidence():
     assert state['reads'] == [60]
     assert result['daily']['status'] == 'unavailable'
     assert result['daily']['after_seconds'] is None
+    assert state['time'] == 100
+    assert result['daily']['reason'] == 'daily_bucket_unavailable'
+
+
+def test_delayed_bucket_rechecks_before_reading_more():
+    missing = StatisticsUnavailable('daily_bucket_unavailable')
+    result, state = asyncio.run(scenario([missing, missing, missing, 240, 300]))
+    assert state['reads'] == [60, 90]
+    assert state['time'] == 190
+    assert result['reading'] == 'confirmed_by_official'
+
+
+def test_missing_bucket_cannot_extend_exhausted_budget():
+    missing = StatisticsUnavailable('daily_bucket_unavailable')
+    result, state = asyncio.run(scenario([120, missing, 300], slow=True))
+    assert state['time'] == 480
+    assert result['daily']['after_seconds'] == 120
+    assert result['reading'] == 'pending_verification'

@@ -69,15 +69,26 @@ async def read_to_daily_target(browser, settings, statistics=None, clock=None,
                 for attempt in range(3):
                     if clock().astimezone(TZ).date() != day:
                         break
-                    after = await statistics.daily()
-                    if previous is not None and after < previous:
-                        raise StatisticsUnavailable('statistics_regressed')
-                    daily['after_seconds'] = after
-                    if previous is None or after > previous or after >= target:
+                    try:
+                        after = await statistics.daily()
+                    except StatisticsUnavailable as error:
+                        # A new day's entry may appear after the read request.
+                        # Poll only, without starting another unverified read.
+                        if error.reason != 'daily_bucket_unavailable' or attempt == 2:
+                            raise
+                        remaining = settings.max_minutes * 60 - (monotonic() - started)
+                        if remaining <= 20:
+                            raise
+                    else:
+                        if previous is not None and after < previous:
+                            raise StatisticsUnavailable('statistics_regressed')
+                        daily['after_seconds'] = after
+                        if previous is None or after > previous or after >= target:
+                            break
+                        remaining = settings.max_minutes * 60 - (monotonic() - started)
+                    if attempt == 2 or remaining <= 0:
                         break
-                    remaining = settings.max_minutes * 60 - (monotonic() - started)
-                    if attempt < 2 and remaining > 0:
-                        await sleep(min(20, remaining))
+                    await sleep(min(20, remaining))
                 stalled = stalled + 1 if daily['after_seconds'] == previous else 0
                 if stalled >= 2:
                     daily['status'] = 'no_official_progress'
