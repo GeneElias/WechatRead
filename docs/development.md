@@ -120,3 +120,5 @@ cd /opt/weread && git pull --ff-only origin main
 ### v0.6.3 每日统计重试
 
 读后查询抛出 `daily_bucket_unavailable` 时复用三次查询上限，剩余预算不足以等待并再次查询时直接返回未核实。缺失值不替换成零。其余统计异常继续直接退出。回归用例见 tests/test_daily.py。
+
+v0.6.4 每日阅读末段预留 10 秒用于结束页面操作和查询统计，实际请求耗时可能更长。阅读超时单独记录为 reader_timeout。

@@ -104,3 +104,9 @@ def test_missing_bucket_cannot_extend_exhausted_budget():
     assert state['time'] == 480
     assert result['daily']['after_seconds'] == 120
     assert result['reading'] == 'pending_verification'
+
+
+def test_final_chunk_reserves_time_for_verification():
+    result, state = asyncio.run(scenario([0, 10, 20, 30, 300]))
+    assert state['reads'] == [120, 120, 120, 110]
+    assert result['reading'] == 'confirmed_by_official'

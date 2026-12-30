@@ -42,7 +42,7 @@ async def read_to_daily_target(browser, settings, statistics=None, clock=None,
                     result['reading'] = 'confirmed_by_official'
                     break
                 remaining = settings.max_minutes * 60 - (monotonic() - started)
-                if remaining <= 0:
+                if remaining <= 10:
                     daily['status'] = 'budget_exhausted'
                     break
                 daily['failure_phase'] = 'reader'
@@ -55,9 +55,18 @@ async def read_to_daily_target(browser, settings, statistics=None, clock=None,
                 if current.date() != day or remaining <= 0:
                     continue
                 needed = 60 if daily['after_seconds'] is None else target - daily['after_seconds'] + 30
-                seconds = min(120, needed, remaining, midnight_seconds)
-                async with asyncio.timeout(max(.01, min(remaining, midnight_seconds))):
-                    reading = await browser.read(seconds)
+                # Leave room for browser cleanup and the final statistics request.
+                window = min(remaining, midnight_seconds)
+                if window <= 10:
+                    daily['status'] = 'budget_exhausted'
+                    break
+                seconds = min(120, needed, window - 10)
+                try:
+                    async with asyncio.timeout(window - 5):
+                        reading = await browser.read(seconds)
+                except TimeoutError:
+                    daily.update(status='unavailable', reason='reader_timeout')
+                    break
                 result['elapsed_seconds'] += reading['elapsed_seconds']
                 for key in result['requests']:
                     result['requests'][key] += reading.get('requests', {}).get(key, 0)
