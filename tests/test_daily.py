@@ -1,3 +1,5 @@
+import json
+from pathlib import Path
 import asyncio
 from datetime import datetime, timedelta
 from types import SimpleNamespace
@@ -23,7 +25,7 @@ def test_daily_accepts_only_explicit_current_day_seconds():
             daily_seconds({**body, **changes}, NOW)
 
 
-async def scenario(values, slow=False, cross=False):
+async def scenario(values, slow=False, cross=False, settings=None):
     state = {'time': 0, 'date': NOW, 'reads': []}
     class Stats:
         def __init__(self):
@@ -49,7 +51,7 @@ async def scenario(values, slow=False, cross=False):
             return {'elapsed_seconds': seconds, 'requests': {'sent': 1}}
     async def sleep(seconds):
         state['time'] += seconds
-    result = await read_to_daily_target(Browser(), Settings(book_url=Page.url), Stats(),
+    result = await read_to_daily_target(Browser(), settings or Settings(book_url=Page.url), Stats(),
                                        clock=lambda: state['date'], monotonic=lambda: state['time'], sleep=sleep)
     return result, state
 
@@ -109,4 +111,15 @@ def test_missing_bucket_cannot_extend_exhausted_budget():
 def test_final_chunk_reserves_time_for_verification():
     result, state = asyncio.run(scenario([0, 10, 20, 30, 300]))
     assert state['reads'] == [120, 120, 120, 110]
+    assert result['reading'] == 'confirmed_by_official'
+
+
+def test_actions_slow_credit_continues_past_eight_minutes_until_confirmed():
+    path = Path(__file__).resolve().parents[1] / 'config/actions.json'
+    settings = Settings.model_validate(json.loads(path.read_text()))
+    assert settings.max_minutes == 20
+    result, state = asyncio.run(scenario(
+        [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300], settings=settings))
+    assert 480 < state['time'] < 1200
+    assert result['daily']['after_seconds'] == 300
     assert result['reading'] == 'confirmed_by_official'

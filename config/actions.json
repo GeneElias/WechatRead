@@ -1,7 +1,7 @@
 {
   "book_url": "",
   "target_minutes": 5,
-  "max_minutes": 8,
+  "max_minutes": 20,
   "goal": "daily",
   "statistics_url": "",
   "statistics_selector": "",
